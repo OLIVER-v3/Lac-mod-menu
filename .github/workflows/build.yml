@@ -1,0 +1,45 @@
+name: Build LAC Mod Menu (.so)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: "26.1.10909125"
+          cmake-version: "3.22.1"
+
+      - name: Fetch ImGui & Dobby if missing
+        run: |
+          mkdir -p app/src/main/cpp/third_party
+          if [ ! -d "app/src/main/cpp/third_party/imgui" ]; then
+            git clone --depth 1 https://github.com/ocornut/imgui.git app/src/main/cpp/third_party/imgui
+          fi
+          if [ ! -d "app/src/main/cpp/third_party/dobby" ]; then
+            git clone --depth 1 https://github.com/jmpews/Dobby.git app/src/main/cpp/third_party/dobby
+          fi
+
+      - name: Build arm64-v8a (.so)
+        run: |
+          mkdir -p build/arm64-v8a
+          cmake -S app/src/main/cpp -B build/arm64-v8a \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24
+          cmake --build build/arm64-v8a -j$(nproc)
+
+      - name: Upload built artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lac-mod-arm64
+          path: build/arm64-v8a/liblacmod.so
