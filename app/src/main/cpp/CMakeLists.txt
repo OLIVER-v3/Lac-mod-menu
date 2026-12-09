@@ -22,7 +22,7 @@ set(DOBBY_BUILD_TEST OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(
     dobby
     GIT_REPOSITORY https://github.com/jmpews/Dobby.git
-    GIT_TAG 3.1
+    GIT_TAG master
 )
 FetchContent_MakeAvailable(dobby)
 
