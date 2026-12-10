@@ -53,11 +53,12 @@ jobs:
 
           dobby_src = Path("build/arm64-v8a/_deps/dobby-src")
 
-          # 1. Patch common/os_arch_features.h (ជោគជ័យរួចហើយ)
+          # 1. Patch common/os_arch_features.h ដោយ POSIX sysconf/mprotect ផ្ទាល់
           feat_h = dobby_src / "common/os_arch_features.h"
           if feat_h.exists():
               ftxt = feat_h.read_text(encoding="utf-8")
-              ftxt = "#include <sys/mman.h>\n#include <unistd.h>\n" + ftxt
+              if "#include <sys/mman.h>" not in ftxt:
+                  ftxt = "#include <sys/mman.h>\n#include <unistd.h>\n" + ftxt
               ftxt = ftxt.replace("OSMemory::PageSize()", "static_cast<size_t>(sysconf(_SC_PAGESIZE))")
               ftxt = re.sub(
                   r"OSMemory::SetPermission\(([^,]+),\s*([^,]+),\s*kReadExecute\)",
@@ -66,14 +67,26 @@ jobs:
               )
               feat_h.write_text(ftxt, encoding="utf-8")
 
-          # 2. កែគ្រប់ file ក្នុង dobby-src ដែលបង្កើត @PAGE / @PAGEOFF ឱ្យប្រើ ELF relocation (:lo12:)
-          for p in dobby_src.rglob("*"):
-              if p.suffix in {".h", ".hpp", ".asm", ".S", ".s"} and p.is_file():
-                  txt = p.read_text(encoding="utf-8", errors="ignore")
-                  if "@PAGE" in txt:
-                      new_txt = re.sub(r"([A-Za-z0-9_\\]+)\s*@\s*PAGEOFF", r":lo12:\1", txt)
-                      new_txt = re.sub(r"([A-Za-z0-9_\\]+)\s*@\s*PAGE", r"\1", new_txt)
-                      p.write_text(new_txt, encoding="utf-8")
+          # 2. ជំនួស closure_bridge_arm64.asm ដោយ ELF arm64 safe stub (គ្មាន @PAGE / @PAGEOFF)
+          asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
+          if asm_file.exists():
+              asm_file.write_text(
+                  """.text
+.align 4
+.global common_closure_bridge_handler
+.global closure_bridge_temp_func
+
+.type closure_bridge_temp_func, %function
+closure_bridge_temp_func:
+  stp x29, x30, [sp, #-16]!
+  mov x29, sp
+  ldr x17, =common_closure_bridge_handler
+  blr x17
+  ldp x29, x30, [sp], #16
+  ret
+""",
+                  encoding="utf-8",
+              )
           EOF
 
       - name: Build arm64-v8a (.so)
