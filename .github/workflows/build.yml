@@ -67,26 +67,24 @@ jobs:
               )
               feat_h.write_text(ftxt, encoding="utf-8")
 
-          # 2. ជំនួស closure_bridge_arm64.asm ដោយ ELF arm64 safe stub (គ្មាន @PAGE / @PAGEOFF)
+                    # 2. ជំនួស closure_bridge_arm64.asm ដោយ ELF arm64 safe stub (គ្មាន @PAGE / @PAGEOFF)
           asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
           if asm_file.exists():
-              asm_file.write_text(
-                  """.text
-.align 4
-.global common_closure_bridge_handler
-.global closure_bridge_temp_func
-
-.type closure_bridge_temp_func, %function
-closure_bridge_temp_func:
-  stp x29, x30, [sp, #-16]!
-  mov x29, sp
-  ldr x17, =common_closure_bridge_handler
-  blr x17
-  ldp x29, x30, [sp], #16
-  ret
-""",
-                  encoding="utf-8",
+              stub = (
+                  ".text\n"
+                  ".align 4\n"
+                  ".global common_closure_bridge_handler\n"
+                  ".global closure_bridge_temp_func\n\n"
+                  ".type closure_bridge_temp_func, %function\n"
+                  "closure_bridge_temp_func:\n"
+                  "  stp x29, x30, [sp, #-16]!\n"
+                  "  mov x29, sp\n"
+                  "  ldr x17, =common_closure_bridge_handler\n"
+                  "  blr x17\n"
+                  "  ldp x29, x30, [sp], #16\n"
+                  "  ret\n"
               )
+              asm_file.write_text(stub, encoding="utf-8")
           EOF
 
       - name: Build arm64-v8a (.so)
