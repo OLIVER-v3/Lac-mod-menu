@@ -39,6 +39,10 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
+            -DPlugin.SymbolResolver=OFF \
+            -DPlugin.ImportTableReplace=OFF \
+            -DPlugin.Android.BionicLinkerRestriction=OFF \
+            -DDOBBY_GENERATE_SHARED=OFF \
             -Wno-deprecated
 
       - name: Patch Dobby for Android arm64-v8a
@@ -49,7 +53,7 @@ jobs:
 
           dobby_src = Path("build/arm64-v8a/_deps/dobby-src")
 
-          # 1. ជំនួស OSMemory & kReadExecute ក្នុង common/os_arch_features.h ដោយ POSIX sysconf/mprotect ផ្ទាល់
+          # 1. Patch common/os_arch_features.h (ជោគជ័យរួចហើយ)
           feat_h = dobby_src / "common/os_arch_features.h"
           if feat_h.exists():
               ftxt = feat_h.read_text(encoding="utf-8")
@@ -62,20 +66,14 @@ jobs:
               )
               feat_h.write_text(ftxt, encoding="utf-8")
 
-          # 2. កែ assembly ក្នុង closure_bridge_arm64.asm ឱ្យប្រើ :lo12: សម្រាប់ ELF arm64
-          asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
-          if asm_file.exists():
-              atxt = asm_file.read_text(encoding="utf-8")
-              # កែគ្រប់ទម្រង់ @PAGEOFF ឬ macro ដែលបំបែក @PAGEOFF
-              atxt = re.sub(r"([A-Za-z0-9_]+)\s*@\s*PAGEOFF", r":lo12:\1", atxt)
-              atxt = re.sub(r"([A-Za-z0-9_]+)\s*@\s*PAGE", r"\1", atxt)
-              # កែបន្ទាត់ add x17, x17, common_closure_bridge_handler ឱ្យមាន :lo12:
-              atxt = re.sub(
-                  r"(add\s+x\d+\s*,\s*x\d+\s*,\s*)(?!:lo12:)([A-Za-z_][A-Za-z0-9_]*)\b",
-                  r"\1:lo12:\2",
-                  atxt,
-              )
-              asm_file.write_text(atxt, encoding="utf-8")
+          # 2. កែគ្រប់ file ក្នុង dobby-src ដែលបង្កើត @PAGE / @PAGEOFF ឱ្យប្រើ ELF relocation (:lo12:)
+          for p in dobby_src.rglob("*"):
+              if p.suffix in {".h", ".hpp", ".asm", ".S", ".s"} and p.is_file():
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if "@PAGE" in txt:
+                      new_txt = re.sub(r"([A-Za-z0-9_\\]+)\s*@\s*PAGEOFF", r":lo12:\1", txt)
+                      new_txt = re.sub(r"([A-Za-z0-9_\\]+)\s*@\s*PAGE", r"\1", new_txt)
+                      p.write_text(new_txt, encoding="utf-8")
           EOF
 
       - name: Build arm64-v8a (.so)
