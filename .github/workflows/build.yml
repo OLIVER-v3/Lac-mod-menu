@@ -29,24 +29,59 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
 
-      - name: Fetch ImGui & Dobby if missing
-        run: |
-          mkdir -p app/src/main/cpp/third_party
-          if [ ! -d "app/src/main/cpp/third_party/imgui" ]; then
-            git clone --depth 1 https://github.com/ocornut/imgui.git app/src/main/cpp/third_party/imgui
-          fi
-          if [ ! -d "app/src/main/cpp/third_party/dobby" ]; then
-            git clone --depth 1 https://github.com/jmpews/Dobby.git app/src/main/cpp/third_party/dobby
-          fi
-
-      - name: Build arm64-v8a (.so)
+      - name: Configure arm64-v8a (.so)
         run: |
           NDK_DIR="$ANDROID_SDK_ROOT/ndk/26.1.10909125"
+          rm -rf build/arm64-v8a
           mkdir -p build/arm64-v8a
           cmake -S app/src/main/cpp -B build/arm64-v8a \
             -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-24
+            -DANDROID_PLATFORM=android-24 \
+            -Wno-deprecated
+
+      - name: Patch Dobby for Android arm64-v8a
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          dobby_src = Path("build/arm64-v8a/_deps/dobby-src")
+
+          # 1. ដោះស្រាយ OSMemory / kReadExecute ក្នុង common/os_arch_features.h
+          feat_h = dobby_src / "common/os_arch_features.h"
+          if feat_h.exists():
+              txt = feat_h.read_text(encoding="utf-8")
+              shim = """
+          #include <sys/mman.h>
+          #include <unistd.h>
+          #ifndef kReadExecute
+          #define kReadExecute (PROT_READ | PROT_EXEC)
+          #endif
+          namespace {
+          struct OSMemory {
+              static size_t PageSize() { return static_cast<size_t>(sysconf(_SC_PAGESIZE)); }
+              static bool SetPermission(void* addr, size_t size, int prot) {
+                  return mprotect(addr, size, prot) == 0;
+              }
+          };
+          }
+          """
+              if "struct OSMemory" not in txt:
+                  feat_h.write_text(shim + "\n" + txt, encoding="utf-8")
+
+          # 2. ប្តូរ @PAGE / @PAGEOFF ក្នុង closure_bridge_arm64.asm ទៅ ELF syntax
+          asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
+          if asm_file.exists():
+              atxt = asm_file.read_text(encoding="utf-8")
+              atxt = atxt.replace("common_closure_bridge_handler@PAGE", "common_closure_bridge_handler")
+              atxt = atxt.replace("common_closure_bridge_handler@PAGEOFF", ":lo12:common_closure_bridge_handler")
+              atxt = atxt.replace("@PAGE", "")
+              atxt = atxt.replace("@PAGEOFF", "")
+              asm_file.write_text(atxt, encoding="utf-8")
+          EOF
+
+      - name: Build arm64-v8a (.so)
+        run: |
           cmake --build build/arm64-v8a -j$(nproc)
 
       - name: Upload built artifact
