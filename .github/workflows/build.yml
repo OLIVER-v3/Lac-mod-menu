@@ -26,7 +26,8 @@ jobs:
 
       - name: Install NDK & CMake
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
+          set -e
+          (yes "y" || true) | sdkmanager --licenses > /dev/null
           sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
 
       - name: Configure arm64-v8a (.so)
@@ -48,11 +49,9 @@ jobs:
 
           dobby_src = Path("build/arm64-v8a/_deps/dobby-src")
 
-          # 1. ជៀសវាងការប៉ះទង្គិចជាមួយ macro kReadExecute និង OSMemory ស្ទួន
           feat_h = dobby_src / "common/os_arch_features.h"
           if feat_h.exists():
               ftxt = feat_h.read_text(encoding="utf-8")
-              # លុប block OSMemory / kReadExecute ចាស់ៗបើធ្លាប់បន្ថែមពីមុន
               ftxt = re.sub(
                   r"\n?#include <sys/mman\.h>.*?namespace \{\s*struct OSMemory \{.*?\}\s*;\s*\}\s*\n?",
                   "\n",
@@ -73,7 +72,6 @@ jobs:
                   ptxt = ptxt.replace(target, undef_guard + "  " + target)
                   platform_h.write_text(ptxt, encoding="utf-8")
 
-          # 2. ជួសជុល ELF arm64 relocation syntax ក្នុង closure_bridge_arm64.asm
           asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
           if asm_file.exists():
               atxt = asm_file.read_text(encoding="utf-8")
