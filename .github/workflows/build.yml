@@ -48,43 +48,35 @@ jobs:
 
           dobby_src = Path("build/arm64-v8a/_deps/dobby-src")
 
-          # 1. ពិនិត្យ platform.h និង os_arch_features.h សម្រាប់ OSMemory & kReadExecute
-          platform_h = dobby_src / "source/PlatformUnifiedInterface/platform.h"
+          # 1. ជៀសវាងការប៉ះទង្គិចជាមួយ macro kReadExecute និង OSMemory ស្ទួន
           feat_h = dobby_src / "common/os_arch_features.h"
-
           if feat_h.exists():
               ftxt = feat_h.read_text(encoding="utf-8")
-              # បើមិនទាន់មាន OSMemory ឬ kReadExecute ក្នុង os_arch_features.h ទេ សូមបន្ថែម safe helper
-              if "OSMemory::PageSize()" in ftxt and "struct OSMemory" not in ftxt:
-                  helper = """
-          #include <sys/mman.h>
-          #include <unistd.h>
-          #include <cstddef>
+              # លុប block OSMemory / kReadExecute ចាស់ៗបើធ្លាប់បន្ថែមពីមុន
+              ftxt = re.sub(
+                  r"\n?#include <sys/mman\.h>.*?namespace \{\s*struct OSMemory \{.*?\}\s*;\s*\}\s*\n?",
+                  "\n",
+                  ftxt,
+                  flags=re.DOTALL,
+              )
+              undef_guard = "#ifdef kReadExecute\n#undef kReadExecute\n#endif\n"
+              if undef_guard not in ftxt:
+                  ftxt = undef_guard + ftxt
+              feat_h.write_text(ftxt, encoding="utf-8")
 
-          #ifndef kReadExecute
-          #define kReadExecute (PROT_READ | PROT_EXEC)
-          #endif
+          platform_h = dobby_src / "source/PlatformUnifiedInterface/platform.h"
+          if platform_h.exists():
+              ptxt = platform_h.read_text(encoding="utf-8")
+              undef_guard = "#ifdef kReadExecute\n#undef kReadExecute\n#endif\n"
+              target = "kReadExecute = kRead | kExecute,"
+              if target in ptxt and undef_guard not in ptxt:
+                  ptxt = ptxt.replace(target, undef_guard + "  " + target)
+                  platform_h.write_text(ptxt, encoding="utf-8")
 
-          namespace {
-          struct OSMemory {
-              static size_t PageSize() {
-                  long sz = sysconf(_SC_PAGESIZE);
-                  return sz > 0 ? static_cast<size_t>(sz) : 4096u;
-              }
-              static bool SetPermission(void* addr, size_t size, int prot) {
-                  return mprotect(addr, size, prot) == 0;
-              }
-          };
-          }
-          """
-                  ftxt = helper + "\n" + ftxt
-                  feat_h.write_text(ftxt, encoding="utf-8")
-
-          # 2. ជួសជុល closure_bridge_arm64.asm (កុំឱ្យសល់ 'OFF' ឬ '@PAGE'/'@PAGEOFF')
+          # 2. ជួសជុល ELF arm64 relocation syntax ក្នុង closure_bridge_arm64.asm
           asm_file = dobby_src / "source/TrampolineBridge/ClosureTrampolineBridge/arm64/closure_bridge_arm64.asm"
           if asm_file.exists():
               atxt = asm_file.read_text(encoding="utf-8")
-              # ជួសជុលបន្ទាត់ដែលខូចដូចជា `add x17, x17, common_closure_bridge_handler OFF`
               atxt = re.sub(
                   r"(add\s+x\d+\s*,\s*x\d+\s*,\s*)([A-Za-z0-9_]+)\s+OFF\b",
                   r"\1:lo12:\2",
